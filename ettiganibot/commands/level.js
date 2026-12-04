@@ -1,5 +1,6 @@
 import fs from "fs";
 import { readJson, dataPath } from "../src/dataPaths.js";
+import { LEVEL_ROLES } from "../src/levelRoleService.js";
 
 function getLevel(total) {
     return Math.floor(Math.sqrt(total));
@@ -32,6 +33,18 @@ export async function execute(interaction) {
     // levels.json に保存されているレベル（なければ0）
     const savedLevel = levels[userId] || 0;
 
-   await interaction.reply(
-    `👤 <@${userId}> の現在のレベルは **Lv.${savedLevel}** です！\n（累計えっちがに数：${total} 回）`
-)};
+    const earnedRoles = LEVEL_ROLES.filter(
+        (role) => savedLevel >= role.level,
+    );
+    const nextRole = LEVEL_ROLES.find((role) => savedLevel < role.level);
+    const roleProgress = nextRole
+        ? `次のロール：\n🔒 ${nextRole.name}\nあと${nextRole.level - savedLevel}Level`
+        : "🎉 すべてのえっちがにLevelロールを獲得済み";
+    const earnedRoleList = earnedRoles.length
+        ? earnedRoles.map((role) => `✨ Lv.${role.level}`).join("\n")
+        : "まだありません";
+
+    await interaction.reply(
+        `👤 <@${userId}> の現在のレベルは **Lv.${savedLevel}** です！\n（累計えっちがに数：${total} 回）\n\n獲得済み：\n${earnedRoleList}\n\n${roleProgress}`,
+    );
+};

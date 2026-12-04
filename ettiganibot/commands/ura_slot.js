@@ -1,4 +1,4 @@
-import { addCoins, getBalance, placeBet } from "../src/casinoStore.js";
+import { getBalance, runCasinoGame } from "../src/casinoStore.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
 import { logCasinoEvent } from "../src/casinoLogger.js";
 
@@ -22,6 +22,9 @@ const totalWeight = symbols.reduce((total, symbol) => total + symbol.weight, 0);
 const MAXIMUM_LOSS_MULTIPLIER = Math.max(
     MISS_MULTIPLIER,
     ...symbols.flatMap(({ payouts }) => payouts.slice(2).filter(multiplier => multiplier < 0).map(Math.abs))
+);
+const MAXIMUM_PAYOUT_MULTIPLIER = Math.max(
+    ...symbols.flatMap(({ payouts }) => payouts.slice(2).filter(multiplier => multiplier > 0))
 );
 
 function drawSymbol() {
@@ -91,7 +94,9 @@ export async function execute(interaction) {
     const userId = interaction.user.id;
     const guildId = interaction.guildId;
 
-    if (!Number.isSafeInteger(bet) || bet < MINIMUM_BET || !Number.isSafeInteger(bet * MAXIMUM_LOSS_MULTIPLIER)) {
+    if (!Number.isSafeInteger(bet) || bet < MINIMUM_BET ||
+        !Number.isSafeInteger(bet * MAXIMUM_LOSS_MULTIPLIER) ||
+        !Number.isSafeInteger(bet * MAXIMUM_PAYOUT_MULTIPLIER)) {
         await interaction.reply({
             content: `ベット額は **${MINIMUM_BET.toLocaleString()} ettigani$** 以上にしてね。`,
             flags: MessageFlags.Ephemeral
@@ -99,7 +104,7 @@ export async function execute(interaction) {
         return;
     }
 
-    if (getBalance(guildId, userId) < bet * MAXIMUM_LOSS_MULTIPLIER) {
+    if (await getBalance(guildId, userId) < bet * MAXIMUM_LOSS_MULTIPLIER) {
         await interaction.reply({ content: "コインが足りないよ。最大損失分の残高が必要だよ。", flags: MessageFlags.Ephemeral });
         return;
     }
@@ -109,21 +114,23 @@ export async function execute(interaction) {
     let finished = false;
 
     const playRound = async () => {
-        if (getBalance(guildId, userId) < bet * MAXIMUM_LOSS_MULTIPLIER || !placeBet(guildId, userId, bet)) {
+        let round;
+        try {
+            round = await runCasinoGame(guildId, userId, balance => {
+                if (balance < bet * MAXIMUM_LOSS_MULTIPLIER) throw new Error("INSUFFICIENT_BALANCE");
+                const result = [drawSymbol(), drawSymbol(), drawSymbol()];
+                const payout = getPayout(result, bet);
+                const delta = payout.amount < 0 ? payout.amount : payout.amount - bet;
+                return { delta, result: { symbols: result, payout } };
+            });
+        } catch (error) {
+            if (error.message !== "INSUFFICIENT_BALANCE") throw error;
             finished = true;
             await message.edit({ content: "コインが足りないよ。", components: [createContinueButton(userId, gameId, true)] });
             return;
         }
 
-        const result = [drawSymbol(), drawSymbol(), drawSymbol()];
-        const payout = getPayout(result, bet);
-        if (payout.amount < 0) {
-            placeBet(guildId, userId, Math.abs(payout.amount) - bet);
-        } else {
-            addCoins(guildId, userId, payout.amount);
-        }
-
-        const balance = getBalance(guildId, userId);
+        const { symbols: result, payout, balance } = round;
         logCasinoEvent(interaction, "ura_slot", {
             ベット: `${bet.toLocaleString()} ettigani$`,
             結果: result.join(" "),

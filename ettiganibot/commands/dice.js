@@ -1,4 +1,4 @@
-import { addCoins, getBalance, placeBet } from "../src/casinoStore.js";
+import { getBalance, runCasinoGame } from "../src/casinoStore.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
 import { logCasinoEvent } from "../src/casinoLogger.js";
 
@@ -63,7 +63,7 @@ export async function execute(interaction) {
         return;
     }
 
-    if (getBalance(guildId, userId) < lossCost) {
+    if (await getBalance(guildId, userId) < lossCost) {
         await interaction.reply({ content: "コインが足りないよ。最低5億ettigani$いるよ。出直してきな", flags: MessageFlags.Ephemeral });
         return;
     }
@@ -73,34 +73,43 @@ export async function execute(interaction) {
     let finished = false;
 
     const playRound = async () => {
-        if (getBalance(guildId, userId) < lossCost || !placeBet(guildId, userId, bet)) {
+        let round;
+        try {
+            round = await runCasinoGame(guildId, userId, balance => {
+                if (balance < lossCost) throw new Error("INSUFFICIENT_BALANCE");
+                const playerDice = rollDice();
+                const dealerDice = rollDice();
+                const playerTotal = playerDice[0] + playerDice[1];
+                const dealerTotal = dealerDice[0] + dealerDice[1];
+                const won = playerTotal >= dealerTotal + MIN_WIN_MARGIN;
+                const payout = won ? bet * WIN_MULTIPLIER : 0;
+                return {
+                    delta: won ? payout - bet : -lossCost,
+                    result: { playerDice, dealerDice, won, payout }
+                };
+            });
+        } catch (error) {
+            if (error.message !== "INSUFFICIENT_BALANCE") throw error;
             finished = true;
             await message.edit({ content: "コインが足りなくなったため、ゲームを中止したよ。", components: [createContinueButton(userId, gameId, true)] });
             return;
         }
 
-        const playerDice = rollDice();
-        const dealerDice = rollDice();
+        const { playerDice, dealerDice, won, payout, balance } = round;
         const playerTotal = playerDice[0] + playerDice[1];
         const dealerTotal = dealerDice[0] + dealerDice[1];
-        let payout = 0;
         let result;
 
-        if (playerTotal >= dealerTotal + MIN_WIN_MARGIN) {
-            payout = bet * WIN_MULTIPLIER;
+        if (won) {
             result = `🎉 勝利！ **${payout.toLocaleString()} ettigani$** を獲得！（${WIN_MULTIPLIER}倍）`;
         } else if (playerTotal === dealerTotal) {
-            placeBet(guildId, userId, bet * (LOSS_MULTIPLIER - 1));
             result = "引き分け。ベットの5倍を没収だよ。";
         } else if (playerTotal === dealerTotal + 1) {
-            placeBet(guildId, userId, bet * (LOSS_MULTIPLIER - 1));
             result = "1点差では勝利にならないよ。ベットの5倍を没収だよ。";
         } else {
-            placeBet(guildId, userId, bet * (LOSS_MULTIPLIER - 1));
             result = "ディーラーの勝ち。ベットの5倍を没収だよ。";
         }
 
-        const balance = addCoins(guildId, userId, payout);
         logCasinoEvent(interaction, "ura_dice", {
             ベット: `${bet.toLocaleString()} ettigani$`,
             プレイヤー: formatDice(playerDice),

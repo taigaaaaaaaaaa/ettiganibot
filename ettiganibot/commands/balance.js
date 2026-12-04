@@ -8,7 +8,7 @@ export const data = {
 };
 
 export async function execute(interaction) {
-    const balance = getBalance(interaction.guildId, interaction.user.id);
+    const balance = await getBalance(interaction.guildId, interaction.user.id);
     logCasinoEvent(interaction, "balance", { 残高: `${balance} ettigani$` });
 
     await interaction.reply({

@@ -1,6 +1,6 @@
 import { EmbedBuilder, PermissionsBitField, MessageFlags } from "discord.js";
 import { addCoins, getBalance, placeBet } from "../src/casinoStore.js";
-import { getGuildShopRoleIds, getOrCreateShopRole } from "../src/roleShopStore.js";
+import { getOrCreateShopRole } from "../src/roleShopStore.js";
 import { logCasinoEvent } from "../src/casinoLogger.js";
 
 const SHOP_ITEMS = [
@@ -44,7 +44,7 @@ function createShopEmbed() {
         .setTitle("ettigani$ ショップ")
         .setDescription([
             "購入した色ロールはこのサーバーで付与されます。ettigani$の残高は全サーバー共通です。",
-            "別の色を購入すると、現在のショップロールから付け替わります。"
+            "色ロールは何種類でも購入でき、購入済みのロールはそのまま所持できます。"
         ].join("\n"))
         .addFields(SHOP_ITEMS.map(item => ({
             name: item.name,
@@ -77,7 +77,7 @@ async function buyRole(interaction) {
             return;
         }
 
-        const balance = getBalance(guild.id, interaction.user.id);
+        const balance = await getBalance(guild.id, interaction.user.id);
         if (balance < item.price) {
             await interaction.editReply(`コインが足りません。必要額: **${item.price.toLocaleString("ja-JP")} ettigani$** / 残高: **${balance.toLocaleString("ja-JP")} ettigani$**`);
             return;
@@ -90,35 +90,21 @@ async function buyRole(interaction) {
             return;
         }
 
-        if (!placeBet(guild.id, interaction.user.id, item.price)) {
+        if (!await placeBet(guild.id, interaction.user.id, item.price)) {
             await interaction.editReply("残高が足りません。残高を確認して、もう一度試してください。");
             return;
         }
 
-        const shopRoleIds = new Set(getGuildShopRoleIds(guild.id));
-        const previousRoles = member.roles.cache.filter(existingRole => shopRoleIds.has(existingRole.id));
-        const removedRoles = [];
-        let newRoleAdded = false;
-
         try {
             await member.roles.add(role, "ettigani$ショップで色ロールを購入");
-            newRoleAdded = true;
-            for (const previousRole of previousRoles.values()) {
-                await member.roles.remove(previousRole, "ettigani$ショップの色ロールを変更");
-                removedRoles.push(previousRole);
-            }
         } catch (error) {
-            for (const previousRole of removedRoles) {
-                await member.roles.add(previousRole).catch(() => {});
-            }
-            if (newRoleAdded) await member.roles.remove(role).catch(() => {});
-            const refundedBalance = addCoins(guild.id, interaction.user.id, item.price);
+            const refundedBalance = await addCoins(guild.id, interaction.user.id, item.price);
             console.error("ショップロール付与エラー:", error);
             await interaction.editReply(`ロールの付与に失敗したため、**${item.price.toLocaleString("ja-JP")} ettigani$** を返却しました。残高: **${refundedBalance.toLocaleString("ja-JP")} ettigani$**`);
             return;
         }
 
-        const newBalance = getBalance(guild.id, interaction.user.id);
+        const newBalance = await getBalance(guild.id, interaction.user.id);
         try {
             logCasinoEvent(interaction, "shop", {
                 商品: item.name,

@@ -1,8 +1,17 @@
-import { addCoins, getBalance, placeBet } from "../src/casinoStore.js";
+import { randomInt, randomUUID } from "node:crypto";
+import {
+    finishBlackjackGame,
+    getBalance,
+    getPendingBlackjackGames,
+    refundExpiredBlackjackGames,
+    reserveBlackjackGame,
+    updateBlackjackGame
+} from "../src/casinoStore.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
 import { logCasinoEvent } from "../src/casinoLogger.js";
 
 const MAXIMUM_BET = 50_000_000;
+const GAME_TIMEOUT_MS = 120_000;
 const suits = ["♠", "♥", "♦", "♣"];
 const ranks = [
     { label: "A", value: 11 },
@@ -29,19 +38,16 @@ function createDeck() {
 }
 
 function drawCard(deck) {
-    const index = Math.floor(Math.random() * deck.length);
-    return deck.splice(index, 1)[0];
+    return deck.splice(randomInt(deck.length), 1)[0];
 }
 
 function getHandValue(hand) {
     let value = hand.reduce((total, card) => total + card.value, 0);
     let aces = hand.filter(card => card.isAce).length;
-
     while (value > 21 && aces > 0) {
         value -= 10;
         aces--;
     }
-
     return value;
 }
 
@@ -93,172 +99,292 @@ export const data = {
     ]
 };
 
-async function startGame(message, guildId, userId, bet, logContext) {
-    const deck = createDeck();
-    const player = [drawCard(deck), drawCard(deck)];
-    const dealer = [drawCard(deck), drawCard(deck)];
-    const gameId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    let finished = false;
+function settleRound(game) {
+    while (getHandValue(game.dealer) < 17) game.dealer.push(drawCard(game.deck));
+    const playerValue = getHandValue(game.player);
+    const dealerValue = getHandValue(game.dealer);
 
-    const settle = async (message, payout, result) => {
-        if (finished) return;
-        finished = true;
-        const balance = addCoins(guildId, userId, payout);
-        logCasinoEvent(logContext, "blackjack", {
-            ベット: `${bet} ettigani$`,
-            プレイヤー: `${formatHand(player)} (${getHandValue(player)})`,
-            ディーラー: `${formatHand(dealer)} (${getHandValue(dealer)})`,
-            結果: result,
-            配当: `${payout} ettigani$`,
-            残高: `${balance} ettigani$`
-        });
+    if (isBlackjack(game.dealer)) {
+        return { status: "settled", payout: 0, result: "ディーラーのブラックジャック。はずれだよ。" };
+    }
+    if (dealerValue > 21 || playerValue > dealerValue) {
+        return {
+            status: "settled",
+            payout: game.bet * 2,
+            result: `🎉 勝利！ **${game.bet * 2} ettigani$** を獲得！`
+        };
+    }
+    if (playerValue === dealerValue) {
+        return { status: "settled", payout: game.bet, result: "引き分けなのでベットを返却したよ。" };
+    }
+    return { status: "settled", payout: 0, result: "ディーラーの勝ち。はずれだよ。" };
+}
 
-        await message.edit({
-            content: `🃏 あなた: ${formatHand(player)}（${getHandValue(player)}）\n` +
-                `ディーラー: ${formatHand(dealer)}（${getHandValue(dealer)}）\n` +
-                `${result}\n残高: **${balance} ettigani$**`,
-            components: [createContinueButton(userId, gameId)]
-        });
-        attachContinueCollector();
-    };
-
-    const attachContinueCollector = () => {
-        const collector = message.createMessageComponentCollector({
-            time: 120000,
-            filter: component => component.customId === `blackjack:continue:${userId}:${gameId}`
-        });
-
-        collector.on("collect", async component => {
-            if (component.user.id !== userId) {
-                await component.reply({ content: "このブラックジャックは実行した本人だけ続けられます。", flags: MessageFlags.Ephemeral });
-                return;
-            }
-
-            await component.deferUpdate();
-            collector.stop("continued");
-            if (!placeBet(guildId, userId, bet)) {
-                await component.message.edit({
-                    content: "コインが足りないよ。",
-                    components: [createContinueButton(userId, gameId, true)]
-                });
-                return;
-            }
-
-            await startGame(component.message, guildId, userId, bet, component);
-        });
-
-        collector.on("end", async (_, reason) => {
-            if (reason === "time") {
-                await message.edit({ components: [createContinueButton(userId, gameId, true)] }).catch(() => {});
-            }
-        });
-    };
-
-    const finishRound = async message => {
-        while (getHandValue(dealer) < 17) {
-            dealer.push(drawCard(deck));
-        }
-
-        const playerValue = getHandValue(player);
-        const dealerValue = getHandValue(dealer);
-        const dealerBlackjack = isBlackjack(dealer);
-        const dealerBust = dealerValue > 21;
-        let payout = 0;
-        let result;
-
-        if (dealerBlackjack) {
-            result = "ディーラーのブラックジャック。はずれだよ。";
-        } else if (dealerBust || playerValue > dealerValue) {
-            payout = bet * 2;
-            result = `🎉 勝利！ **${payout} ettigani$** を獲得！`;
-        } else if (playerValue === dealerValue) {
-            payout = bet;
-            result = "引き分けなのでベットを返却したよ。";
-        } else {
-            result = "ディーラーの勝ち。はずれだよ。";
-        }
-
-        await settle(message, payout, result);
-    };
-
-    const playerBlackjack = isBlackjack(player);
-    const dealerBlackjack = isBlackjack(dealer);
+function settlementResult(game) {
+    const playerBlackjack = isBlackjack(game.player);
+    const dealerBlackjack = isBlackjack(game.dealer);
     if (playerBlackjack || dealerBlackjack) {
-        const payout = playerBlackjack && !dealerBlackjack ? Math.floor(bet * 2.5) : playerBlackjack ? bet : 0;
+        const payout = playerBlackjack && !dealerBlackjack
+            ? Math.floor(game.bet * 2.5)
+            : playerBlackjack ? game.bet : 0;
         const result = playerBlackjack && !dealerBlackjack
             ? `🎉 ブラックジャック！ **${payout} ettigani$** を獲得！`
             : playerBlackjack
                 ? "お互いブラックジャックなのでベットを返却したよ。"
                 : "ディーラーのブラックジャック。はずれだよ。";
-        const balance = addCoins(guildId, userId, payout);
-        logCasinoEvent(logContext, "blackjack", {
-            ベット: `${bet} ettigani$`,
-            プレイヤー: `${formatHand(player)} (${getHandValue(player)})`,
-            ディーラー: `${formatHand(dealer)} (${getHandValue(dealer)})`,
+        return { status: "settled", payout, result };
+    }
+    return null;
+}
+
+function gameContent(game, result, balance) {
+    return `🃏 あなた: ${formatHand(game.player)}（${getHandValue(game.player)}）\n` +
+        `ディーラー: ${formatHand(game.dealer)}（${getHandValue(game.dealer)}）\n` +
+        `${result}\n残高: **${balance} ettigani$**`;
+}
+
+function logSettlement(interaction, game, result, payout, balance) {
+    try {
+        logCasinoEvent(interaction, "blackjack", {
+            ベット: `${game.bet} ettigani$`,
+            プレイヤー: `${formatHand(game.player)} (${getHandValue(game.player)})`,
+            ディーラー: `${formatHand(game.dealer)} (${getHandValue(game.dealer)})`,
             結果: result,
             配当: `${payout} ettigani$`,
             残高: `${balance} ettigani$`
         });
-        await message.edit({
-            content: `🃏 あなた: ${formatHand(player)}（${getHandValue(player)}）\n` +
-                `ディーラー: ${formatHand(dealer)}（${getHandValue(dealer)}）\n${result}\n` +
-                `残高: **${balance} ettigani$**`,
-            components: [createContinueButton(userId, gameId)]
-        });
-        attachContinueCollector();
-        return;
+    } catch (error) {
+        console.error("ブラックジャックのログ記録に失敗しました:", error);
     }
+}
 
+async function showSettled(message, game, result, payout, balance, interaction) {
+    if (interaction) logSettlement(interaction, game, result, payout, balance);
     await message.edit({
-        content: `🃏 あなた: ${formatHand(player)}（${getHandValue(player)}）\n` +
-            `ディーラー: ${dealer[0].label} ?\n` +
-            "ヒットかスタンドを選んでね。",
-        components: [createButtons(userId, gameId)]
+        content: gameContent(game, result, balance),
+        components: [createContinueButton(game.userId, game.gameId)]
+    });
+    attachContinueCollector(message, game);
+}
+
+async function timeoutGame(message, game) {
+    const outcome = await finishBlackjackGame(game.userId, game.gameId, {
+        payout: game.bet,
+        status: "refunded",
+        result: "timeout"
+    });
+    if (outcome.status !== "refunded") return;
+    await message.edit({
+        content: `時間切れ。ベット **${game.bet} ettigani$** を返却したよ。\n残高: **${outcome.balance} ettigani$**`,
+        components: [createContinueButton(game.userId, game.gameId)]
+    });
+    attachContinueCollector(message, game);
+}
+
+function attachContinueCollector(message, game) {
+    const collector = message.createMessageComponentCollector({
+        time: GAME_TIMEOUT_MS,
+        filter: component => component.customId === `blackjack:continue:${game.userId}:${game.gameId}`
     });
 
+    collector.on("collect", async component => {
+        if (component.user.id !== game.userId) {
+            await component.reply({
+                content: "このブラックジャックは実行した本人だけ続けられます。",
+                flags: MessageFlags.Ephemeral
+            });
+            return;
+        }
+        await component.deferUpdate();
+        collector.stop("continued");
+        await startGame(component.message, game.guildId, game.userId, game.bet, component);
+    });
+
+    collector.on("end", async (_, reason) => {
+        if (reason === "time") {
+            await message.edit({ components: [createContinueButton(game.userId, game.gameId, true)] }).catch(error => {
+                console.error("ブラックジャックの続行ボタンを更新できません:", error.message);
+            });
+        }
+    });
+}
+
+function renderActiveGame(message, game) {
+    return message.edit({
+        content: `🃏 あなた: ${formatHand(game.player)}（${getHandValue(game.player)}）\n` +
+            `ディーラー: ${game.dealer[0].label} ?\nヒットかスタンドを選んでね。`,
+        components: [createButtons(game.userId, game.gameId)]
+    });
+}
+
+function attachGameCollector(message, game) {
+    const remaining = game.expiresAt - Date.now();
+    if (remaining <= 0) {
+        void timeoutGame(message, game).catch(error => {
+            console.error("ブラックジャックの期限切れ返金に失敗しました:", error);
+        });
+        return;
+    }
     const collector = message.createMessageComponentCollector({
-        time: 120000,
+        time: remaining,
         filter: component => component.customId.startsWith(`blackjack:`)
     });
 
     collector.on("collect", async component => {
         const [prefix, action, targetUserId, targetGameId] = component.customId.split(":");
-        if (prefix !== "blackjack" || targetUserId !== userId || targetGameId !== gameId) return;
-
-        if (component.user.id !== userId) {
-            await component.reply({ content: "このブラックジャックは実行した本人だけ操作できます。", flags: MessageFlags.Ephemeral });
+        if (prefix !== "blackjack" || !["hit", "stand"].includes(action) ||
+            targetUserId !== game.userId || targetGameId !== game.gameId) return;
+        if (component.user.id !== game.userId) {
+            await component.reply({
+                content: "このブラックジャックは実行した本人だけ操作できます。",
+                flags: MessageFlags.Ephemeral
+            });
             return;
         }
 
         await component.deferUpdate();
-        if (action === "hit") {
-            player.push(drawCard(deck));
-            if (getHandValue(player) >= 21) {
-                collector.stop("finished");
-                if (getHandValue(player) === 21) {
-                    await finishRound(message);
-                } else {
-                    await settle(message, 0, "💥 バースト。はずれだよ。");
+        let outcome;
+        try {
+            outcome = await updateBlackjackGame(game.userId, game.gameId, component.id, current => {
+                if (current.expiresAt <= Date.now()) {
+                    return { status: "refunded", payout: current.bet, result: "timeout" };
                 }
-                return;
-            }
-
-            await message.edit({
-                content: `🃏 あなた: ${formatHand(player)}（${getHandValue(player)}）\n` +
-                    `ディーラー: ${dealer[0].label} ?\nヒットかスタンドを選んでね。`,
-                components: [createButtons(userId, gameId)]
+                if (action === "hit") current.player.push(drawCard(current.deck));
+                if (action === "hit" && getHandValue(current.player) > 21) {
+                    return { status: "settled", payout: 0, result: "💥 バースト。はずれだよ。" };
+                }
+                if (action === "hit" && getHandValue(current.player) < 21) return { status: "active" };
+                return settleRound(current);
             });
-        } else if (action === "stand") {
+        } catch (error) {
+            console.error(`ブラックジャックの操作を保存できませんでした (${game.gameId}):`, error);
+            await message.edit({
+                content: "ゲーム状態を保存できなかったため、この操作は反映されていません。もう一度試してください。",
+                components: [createButtons(game.userId, game.gameId)]
+            }).catch(editError => {
+                console.error("ブラックジャックの保存エラーを表示できません:", editError.message);
+            });
+            return;
+        }
+
+        if (outcome.status === "active") {
+            await renderActiveGame(message, outcome.game);
+            return;
+        }
+        if (outcome.status === "settled") {
             collector.stop("finished");
-            await finishRound(message);
+            await showSettled(message, outcome.game, outcome.result, outcome.payout, outcome.balance, component);
+            return;
+        }
+        if (outcome.status === "refunded") {
+            collector.stop("finished");
+            await message.edit({
+                content: `時間切れ。ベット **${game.bet} ettigani$** を返却したよ。\n残高: **${outcome.balance} ettigani$**`,
+                components: [createContinueButton(game.userId, game.gameId)]
+            });
+            attachContinueCollector(message, game);
         }
     });
 
     collector.on("end", async (_, reason) => {
-        if (reason === "time" && !finished) {
-            await settle(message, 0, "時間切れ。ベットは没収になったよ。");
-        }
+        if (reason === "time") await timeoutGame(message, game).catch(error => {
+            console.error("ブラックジャックの期限切れ返金に失敗しました:", error);
+        });
     });
+}
+
+async function startGame(message, guildId, userId, bet, interaction) {
+    const deck = createDeck();
+    const game = {
+        gameId: randomUUID(),
+        userId,
+        guildId,
+        channelId: message.channelId,
+        messageId: message.id,
+        bet,
+        deck,
+        player: [drawCard(deck), drawCard(deck)],
+        dealer: [drawCard(deck), drawCard(deck)],
+        expiresAt: Date.now() + GAME_TIMEOUT_MS
+    };
+
+    try {
+        await reserveBlackjackGame(userId, bet, game);
+    } catch (error) {
+        if (error.message !== "INSUFFICIENT_BALANCE") throw error;
+        await message.edit({
+            content: "コインが足りないよ。",
+            components: [createContinueButton(userId, game.gameId, true)]
+        });
+        return;
+    }
+
+    const immediate = settlementResult(game);
+    if (immediate) {
+        try {
+            const outcome = await updateBlackjackGame(userId, game.gameId, `initial:${game.gameId}`, () => immediate);
+            await showSettled(message, outcome.game, outcome.result, outcome.payout, outcome.balance, interaction);
+        } catch (error) {
+            console.error(`ブラックジャックの初期決済に失敗しました (${game.gameId}):`, error);
+            await message.edit({
+                content: "決済を保存できませんでした。操作を再試行するか、期限切れ後にベットが返金されます。",
+                components: [createButtons(userId, game.gameId)]
+            });
+            attachGameCollector(message, game);
+        }
+        return;
+    }
+
+    attachGameCollector(message, game);
+    await renderActiveGame(message, game);
+}
+
+export async function recoverBlackjackGames(client) {
+    const expired = await refundExpiredBlackjackGames();
+    const notify = async ({ userId, game }) => {
+        try {
+            const channel = await client.channels.fetch(game.channelId);
+            const message = await channel?.messages?.fetch(game.messageId);
+            if (message) {
+                const balance = await getBalance(game.guildId, userId);
+                await message.edit({
+                    content: `時間切れ。ベット **${game.bet} ettigani$** を返却したよ。\n残高: **${balance} ettigani$**`,
+                    components: [createContinueButton(userId, game.gameId)]
+                });
+                attachContinueCollector(message, { ...game, userId });
+            }
+        } catch (error) {
+            console.error(`ブラックジャックの返金通知に失敗しました (${game.gameId}):`, error.message);
+        }
+    };
+    for (const item of expired) await notify(item);
+
+    for (const game of await getPendingBlackjackGames()) {
+        if (game.expiresAt <= Date.now()) {
+            const refunded = await finishBlackjackGame(game.userId, game.gameId, {
+                payout: game.bet,
+                status: "refunded",
+                result: "timeout"
+            });
+            if (refunded.status === "refunded") await notify({ userId: game.userId, game });
+            continue;
+        }
+        try {
+            const channel = await client.channels.fetch(game.channelId);
+            const message = await channel?.messages?.fetch(game.messageId);
+            if (!message) throw new Error("Blackjack message is unavailable");
+            await renderActiveGame(message, game);
+            attachGameCollector(message, game);
+        } catch (error) {
+            console.error(`ブラックジャックの復旧に失敗しました (${game.gameId}):`, error.message);
+            const refunded = await finishBlackjackGame(game.userId, game.gameId, {
+                payout: game.bet,
+                status: "refunded",
+                result: "recovery-failed"
+            });
+            if (refunded.status === "refunded") await notify({ userId: game.userId, game });
+        }
+    }
 }
 
 export async function execute(interaction) {
@@ -267,12 +393,10 @@ export async function execute(interaction) {
     const guildId = interaction.guildId;
 
     if (!Number.isSafeInteger(bet) || bet < 1 || bet > MAXIMUM_BET) {
-        await interaction.reply({ content: "ベット額は1以上5,000万以下の整数にしてね。", flags: MessageFlags.Ephemeral });
-        return;
-    }
-
-    if (getBalance(guildId, userId) < bet || !placeBet(guildId, userId, bet)) {
-        await interaction.reply({ content: "コインが足りないよ。", flags: MessageFlags.Ephemeral });
+        await interaction.reply({
+            content: "ベット額は1以上5,000万以下の整数にしてね。",
+            flags: MessageFlags.Ephemeral
+        });
         return;
     }
 

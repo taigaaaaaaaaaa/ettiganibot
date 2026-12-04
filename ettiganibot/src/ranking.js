@@ -119,7 +119,7 @@ export async function sendWeeklyRanking(client) {
 
         writeJson("weekly.json", {});
         resetGuildRankingPeriod("weekly");
-        resetCasinoWeekly();
+        await resetCasinoWeekly();
     } catch (err) {
         console.error("週間ランキングエラー:", err);
     }
@@ -163,7 +163,7 @@ export async function sendMonthlyRanking(client) {
 
         writeJson("monthly.json", {});
         resetGuildRankingPeriod("monthly");
-        resetCasinoMonthly();
+        await resetCasinoMonthly();
     } catch (err) {
         console.error("月間ランキングエラー:", err);
     }

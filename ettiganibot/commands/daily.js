@@ -16,7 +16,7 @@ export const data = {
 };
 
 export async function execute(interaction) {
-    const balance = claimDaily(interaction.guildId, interaction.user.id, getToday());
+    const balance = await claimDaily(interaction.guildId, interaction.user.id, getToday());
 
     if (balance === null) {
         logCasinoEvent(interaction, "daily", { 結果: "受取済み" });

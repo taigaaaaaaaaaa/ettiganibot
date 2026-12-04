@@ -1,6 +1,7 @@
 import fs from "fs";
 import { dataPath, readJson, writeJson } from "./dataPaths.js";
 import { incrementGuildCount } from "./guildRankingStore.js";
+import { ensureLevelRoles, syncLevelRoles } from "./levelRoleService.js";
 
 // 同じメッセージに対する重複反応を防ぐセット
 export const reactedMessages = new Set();
@@ -64,23 +65,27 @@ export async function processUserProgress(message) {
             `🎉 <@${message.author.id}> が **Lv.${newLevel}** にレベルアップしました！`
         );
 
-        const levelRoles = {
-            10: "えっちがにLv.10✨",
-            30: "えっちがにLv.30✨",
-            50: "えっちがにLv.50✨",
-            100: "えっちがにLv.100✨"
-        };
-
-        if (levelRoles[newLevel]) {
-            const roleName = levelRoles[newLevel];
-            const role = message.guild.roles.cache.find(r => r.name === roleName);
-
-            if (role) {
-                const member = await message.guild.members.fetch(message.author.id);
-                await member.roles.add(role);
-
-                message.channel.send(
-                    `🏅 <@${message.author.id}> に **${roleName}** ロールを付与しました！`
+        if (message.guild) {
+            try {
+                const member =
+                    message.member ??
+                    (await message.guild.members.fetch(message.author.id));
+                const { roles, botMember } = await ensureLevelRoles(message.guild);
+                const syncResult = await syncLevelRoles(
+                    member,
+                    newLevel,
+                    roles,
+                    botMember,
+                );
+                if (syncResult.added > 0) {
+                    await message.channel.send(
+                        `🏅 <@${message.author.id}> にLevelロールを${syncResult.added}件付与しました！`,
+                    );
+                }
+            } catch (error) {
+                console.error(
+                    `Levelアップ時のロール同期に失敗しました (guild=${message.guild.id}, user=${message.author.id}):`,
+                    error,
                 );
             }
         }

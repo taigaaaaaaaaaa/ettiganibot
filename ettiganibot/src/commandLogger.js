@@ -38,3 +38,22 @@ export function logSlashCommand(interaction, { result, durationMs, error } = {})
     console.log(lines.join("\n"));
     fs.appendFileSync(logsPath(fileName), `${lines.join("\n")}\n`, "utf8");
 }
+
+export function logDiceRoll(message, { expression, rolls, total }) {
+    const now = new Date();
+    const fileName = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.log`;
+    const lines = [
+        "--- ダイスロールログ ---",
+        `日時: ${formatDate()}`,
+        `ユーザー: ${clean(message.author?.tag ?? message.author?.username)} (${clean(message.author?.id)})`,
+        `サーバー: ${clean(message.guild?.name ?? "DM")} (${clean(message.guildId ?? "DM")})`,
+        `チャンネル: ${clean(message.channel?.name)} (${clean(message.channelId)})`,
+        `ダイス式: ${clean(expression)}`,
+        `出目: [${rolls.join(",")}]`,
+        `合計: ${total}`,
+        ""
+    ];
+
+    console.log(lines.join("\n"));
+    fs.appendFileSync(logsPath(fileName), `${lines.join("\n")}\n`, "utf8");
+}

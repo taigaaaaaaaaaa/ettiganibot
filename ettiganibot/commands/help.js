@@ -33,7 +33,8 @@ const categories = {
             "`/my_total` 累計の自分のえっちがに数を表示します。",
             "`/level` 自分のレベルを表示します。",
             "`/level_rank` レベルのランキングを表示します。",
-            "`/next_level` 次のレベルまでに必要なえっちがに数を表示します。"
+            "`/next_level` 次のレベルまでに必要なえっちがに数を表示します。",
+            "通常メッセージで `1d100` のようなダイス式を送信すると、ダイスを振ります（最大10個・各100000面）。"
         ].join("\n")
     },
     casino: {
@@ -42,7 +43,7 @@ const categories = {
             "`/balance` ettigani$の残高を表示します。",
             "`/daily` 1日1回、1000 ettigani$を受け取れます。",
             "`/shop list` ettigani$で交換できる色ロールと価格を表示します。",
-            "`/shop buy` 商品を選び、ettigani$で色ロールを購入して付与します。",
+            "`/shop buy` 商品を選び、ettigani$で色ロールを購入して付与します（複数種類を所持できます）。",
             "`/slot` ettigani$を賭けてスロットを回します。",
             "`/highlow` 次の数字がHIGHかLOWかを予想します。",
             "`/blackjack` ettigani$を賭けてブラックジャックをします。",

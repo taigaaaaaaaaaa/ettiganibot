@@ -1,11 +1,16 @@
 import express from "express";
+import { createPrivateTextChannel } from "./src/channelService.js";
+import { sendToAllGuilds, sendToChannel } from "./src/messageService.js";
+import { createTerminalRouter } from "./src/terminalApi.js";
 
 const router = express.Router();
 
 export default (client) => {
+  router.use("/terminal", createTerminalRouter());
+
   // APIキーチェック
   router.use((req, res, next) => {
-    if (req.headers["x-cli-key"] !== process.env.CLI_KEY) {
+    if (!process.env.CLI_KEY || req.headers["x-cli-key"] !== process.env.CLI_KEY) {
       return res.status(403).json({ ok: false, error: "APIキーが不正" });
     }
     next();
@@ -48,6 +53,35 @@ export default (client) => {
       res.json({ ok: true, message: `${userId} をKICKしました` });
     } catch (err) {
       res.json({ ok: false, error: err.message });
+    }
+  });
+
+  // 指定チャンネルへのメッセージ送信
+  router.post("/send", async (req, res) => {
+    const { channelId, message } = req.body || {};
+    const result = await sendToChannel(client, channelId, message);
+    res.json(result);
+  });
+
+  // 全 Guild への一斉送信
+  router.post("/broadcast", async (req, res) => {
+    const { message } = req.body || {};
+    const result = await sendToAllGuilds(client, message);
+    res.json(result);
+  });
+
+  // 閲覧制限付きテキストチャンネル作成
+  router.post("/channel-create", async (req, res) => {
+    const { guildId, channelName, roleIds } = req.body || {};
+    try {
+      const result = await createPrivateTextChannel(client, guildId, channelName, roleIds);
+      res.json(result);
+    } catch (error) {
+      res.json({
+        ok: false,
+        error: "DISCORD_API_ERROR",
+        detail: error.message || "Discord APIでエラーが発生しました"
+      });
     }
   });
 

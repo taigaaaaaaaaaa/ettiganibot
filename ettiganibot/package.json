@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node main.js",
     "dev": "node --watch main.js",
-    "check": "node --check main.js"
+    "check": "node --check main.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@discordjs/opus": "^0.10.0",
@@ -16,6 +17,7 @@
     "discord.js": "^14.25.1",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
-    "node-cron": "^4.2.1"
+    "node-cron": "^4.2.1",
+    "proper-lockfile": "^4.1.2"
   }
 }

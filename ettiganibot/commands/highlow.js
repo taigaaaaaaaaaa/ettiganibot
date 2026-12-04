@@ -1,4 +1,4 @@
-import { addCoins, getBalance, placeBet } from "../src/casinoStore.js";
+import { getBalance, runCasinoGame } from "../src/casinoStore.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
 import { logCasinoEvent } from "../src/casinoLogger.js";
 
@@ -64,7 +64,7 @@ export async function execute(interaction) {
         return;
     }
 
-    if (getBalance(guildId, userId) < bet) {
+    if (await getBalance(guildId, userId) < bet) {
         await interaction.reply({ content: "コインが足りないよ。", flags: MessageFlags.Ephemeral });
         return;
     }
@@ -74,7 +74,21 @@ export async function execute(interaction) {
     let finished = false;
 
     const playRound = async roundGuess => {
-        if (!placeBet(guildId, userId, bet)) {
+        let round;
+        try {
+            round = await runCasinoGame(guildId, userId, balance => {
+                if (balance < bet) throw new Error("INSUFFICIENT_BALANCE");
+                const current = Math.floor(Math.random() * 13) + 1;
+                const next = Math.floor(Math.random() * 13) + 1;
+                const outcome = next > current ? "high" : next < current ? "low" : "tie";
+                const payout = outcome === "tie" ? bet : outcome === roundGuess ? bet * 2 : 0;
+                return {
+                    delta: payout - bet,
+                    result: { current, next, outcome, payout }
+                };
+            });
+        } catch (error) {
+            if (error.message !== "INSUFFICIENT_BALANCE") throw error;
             finished = true;
             await message.edit({
                 content: "コインが足りないよ。",
@@ -83,11 +97,7 @@ export async function execute(interaction) {
             return;
         }
 
-        const current = Math.floor(Math.random() * 13) + 1;
-        const next = Math.floor(Math.random() * 13) + 1;
-        const outcome = next > current ? "high" : next < current ? "low" : "tie";
-        const payout = outcome === "tie" ? bet : outcome === roundGuess ? bet * 2 : 0;
-        const balance = addCoins(guildId, userId, payout);
+        const { current, next, outcome, payout, balance } = round;
         logCasinoEvent(interaction, "highlow", {
             ベット: `${bet} ettigani$`,
             予想: roundGuess,
@@ -97,7 +107,7 @@ export async function execute(interaction) {
         });
         const resultMessage = outcome === "tie"
             ? "同じ数字だったのでベットを返却したよ。"
-            : outcome === guess
+            : outcome === roundGuess
                 ? `🎉 的中！ **${payout} ettigani$** を獲得！`
                 : "はずれだよ。";
 

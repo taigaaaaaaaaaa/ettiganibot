@@ -13,11 +13,13 @@ import {
 } from "./xpSystem.js";
 import { logsPath, guildDataPath } from "./dataPaths.js";
 import { logSlashCommand } from "./commandLogger.js";
+import { handleDiceRollMessage } from "./diceRoll.js";
 import { enqueueMessage, handleVoiceStateUpdate } from "./voiceManager.js";
 import {
   getWebBaseUrl,
   verificationApi,
 } from "../commands/verification/common.js";
+import { handleCrabAiMessage } from "./crabAiReply.js";
 
 const SPECIAL_GUILD_ID = "1515227043367882932";
 const ignoreUsers = ["1347757854005792818", "1444297892993962045"];
@@ -193,6 +195,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
 
     enqueueMessage(message);
 
+    if (await handleDiceRollMessage(message)) return;
+
     const lower = message.content.toLowerCase();
     const xpKeywords = ["えっち", "エッチ"];
     if (xpKeywords.some((word) => lower.includes(word.toLowerCase()))) {
@@ -209,6 +213,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
 
     const susuruKeywords = ["susuru", "すする", "ラーメン"];
     if (susuruKeywords.some((word) => lower.includes(word.toLowerCase()))) {
+      await processUserProgress(message);
+
       const userId = message.author.id;
       const now = Date.now();
       const cooldownTime = 10000; // ← 10秒クールタイム
@@ -261,6 +267,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
 
     const noXPKeywords = ["テルマニア", "てるまにあ"];
     if (noXPKeywords.some((word) => lower.includes(word.toLowerCase()))) {
+      await processUserProgress(message);
+
       console.log(
         `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
       );
@@ -288,6 +296,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
     lower.includes(word.toLowerCase()),
    )
    ) {
+    await processUserProgress(message);
+
     console.log(
       `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
     );
@@ -314,6 +324,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
     lower.includes(word.toLowerCase()),
    )
    ) {
+    await processUserProgress(message);
+
     console.log(
       `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
     );
@@ -335,6 +347,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
 
     const secondnoXPKeywords = ["あまのじゃむ", "リア充"];
     if (secondnoXPKeywords.some((word) => lower.includes(word.toLowerCase()))) {
+      await processUserProgress(message);
+
       console.log(
         `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
       );
@@ -361,6 +375,8 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
 
     const chocoKeywords = ["チョコch", "チョコさん"];
     if (chocoKeywords.some((word) => lower.includes(word.toLowerCase()))) {
+      await processUserProgress(message);
+
       console.log(
         `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
       );
@@ -384,6 +400,21 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
       await message.reply(pick);
       return;
     }
+
+    const igiriaKeywords = ["イギリア"];
+    if (igiriaKeywords.some((word) => lower.includes(word.toLowerCase()))) {
+      await processUserProgress(message);
+
+      console.log(
+        `🔍 キーワード検知（返信のみ）: ${message.author.tag} / 内容: ${message.content}`,
+      );
+      writeKeywordLog(message, "イギリア");
+
+      if (Math.random() < 0.10) {
+        await message.reply("ドS変態カタツムリ🐌");
+      }
+      return;
+    }
   });
 
   client.on("messageCreate", async (message) => {
@@ -401,6 +432,11 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
         timestamp: Date.now(),
       });
     }
+  });
+
+  client.on("messageCreate", async (message) => {
+    if (ignoreUsers.includes(message.author.id) || message.author.bot) return;
+    await handleCrabAiMessage(message);
   });
 
   client.on("interactionCreate", async (interaction) => {
