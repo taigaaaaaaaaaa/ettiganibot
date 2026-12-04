@@ -30,6 +30,7 @@
 - 日間・週間・月間のランキングとettigani$ランキングの自動投稿
 - 削除メッセージの保存と直近5件の表示
 - `/daily` やゲームで使うettigani$、色ロールショップ
+- Discord OAuth2で本人確認するWindows向け「Ettigani Terminal」
 - Fish Audioを使ったボイスチャンネルの読み上げ
 - 起動中のコンソールからチャンネル送信・全サーバーへの告知
 - `CLI_KEY` で保護されたローカルAPI経由のBAN・KICK
@@ -81,10 +82,13 @@ copy .env.example .env
 | ------------------------- | ------------------ | ------------------------------------------------------------- |
 | `TOKEN`                   | 必須               | Discord Botのトークン                                         |
 | `CLI_KEY`                 | CLI APIを使う場合  | CLI API認証用の長くランダムな文字列                           |
+| `GEMINI_API_KEY`          | カニAI返信を使う場合 | Google Gemini APIキー                                         |
 | `FISH_AUDIO_API_KEY`      | 読み上げを使う場合 | Fish Audio APIキー                                            |
 | `FISH_AUDIO_REFERENCE_ID` | 読み上げを使う場合 | Fish Audioの音声Reference ID                                  |
 | `FISH_AUDIO_MODEL`        | 任意               | 音声モデル。省略時は `s2.1-pro-free`                          |
 | `TARGET_BOT_ID`           | 不要               | `.env.example` にありますが、現バージョンでは使用していません |
+
+`GEMINI_API_KEY`を設定すると、「カニ」「かに」「蟹」などを含むサーバー内のメッセージにAIが返信します。対象メッセージ本文は返信生成のためGoogle Gemini APIへ送信され、各Discordサーバーにつき1分に1回まで返信します。
 
 BotトークンやAPIキーをGitHub、チャット、スクリーンショットなどに公開しないでください。トークンが漏れた場合はDeveloper Portalで再生成してください。
 
@@ -113,6 +117,8 @@ Botが起動すると、既存サーバーへのスラッシュコマンド登�
 | `/deletedmessage`                                     | サーバーで削除された直近5件を表示                    |
 | `/setting channel:<チャンネル>`                       | ランキング投稿先を設定（サーバー管理者向け）         |
 | `/ping`、`/help`                                      | 応答速度、Botのヘルプを表示                          |
+
+通常のメッセージとして `1d100` のようなダイス式だけを送ると結果を返信します（最大100個・各1000面）。
 
 ### ettigani$
 
@@ -159,6 +165,28 @@ node cli.js kick <userId> <guildId>
 `.env` の `CLI_KEY` が必要です。APIサーバーをインターネットへ直接公開せず、ファイアウォールなどでアクセス元を制限してください。
 
 `servers` はBotが参加しているサーバー名とIDを表示します。
+
+### Ettigani Terminal（Windows）
+
+`ettiganibot/terminal.bat`を起動すると、ブラウザーでDiscord OAuth2認証を行うCLIが開きます。自分のえっちがに数・ettigani$残高の確認と、Coin Flip / Slotを利用できます。TerminalはBotトークンや`CLI_KEY`を使わず、残高・ゲーム結果はBotサーバーが現在の`data/total.json`と`data/casino.json`を使って処理します。認証セッションはTerminalの実行中だけメモリに保持されます。
+
+#### サーバー側の初回設定
+
+1. Discord Developer PortalのOAuth2 Redirectsに、`https://ettiganibot-dashboard.com/api/terminal/oauth/callback`を追加します。既存のOAuth設定とは別に、このRedirect URIも登録してください。
+2. Bot側の`ettiganibot/.env`に次を追加します。Client SecretはBotサーバーのみに設定し、Terminal配布物へ含めません。
+
+   ```dotenv
+   TERMINAL_DISCORD_CLIENT_ID=Developer_PortalのApplication_ID
+   TERMINAL_DISCORD_CLIENT_SECRET=Developer_PortalのClient_Secret
+   TERMINAL_DISCORD_REDIRECT_URI=https://ettiganibot-dashboard.com/api/terminal/oauth/callback
+   ```
+
+3. `docker-compose.yml`と`deploy/nginx.conf`を反映し、既存のHTTPSサイトから`/api/terminal/`だけをBotのローカルAPIへ転送します。Bot APIのポート3000をインターネットへ直接公開せず、サーバーのファイアウォールで外部からの直接接続を制限してください。既存のCloudflare Tunnel / HTTPSサイト経由でアクセスします。
+4. OAuth設定を追加したBotを再起動し、更新したCompose設定でWeb/Nginxを再作成します。既存データの移行や初期化は必要ありません。
+
+配布する`terminal.bat`と`terminal.js`には秘密情報はありません。既定のAPI URLは`https://ettiganibot-dashboard.com`です。別ドメインを使う場合は、起動環境に`ETTIGANI_TERMINAL_API_URL`を設定してください。WindowsにはNode.js 20以上が必要です。利用者はファイルを同じフォルダーに置いてBATを起動するだけで、BotのパッケージやDBへのアクセス権は不要です。
+
+Bot側の認証・経済APIは、Discord OAuth state照合、使い捨て認証コード、短命なメモリセッション、サーバー側のベット検証、プレイ頻度制限、リクエストIDによる重複防止を行います。残高更新は既存Casino JSONへの原子的な置換で処理します。
 
 ## データとプライバシー
 

@@ -32,6 +32,8 @@ chmod 600 .env.site
 
 Discord Developer PortalでOAuth2 Redirect URIに`https://ettiganibot-dashboard.com/api/auth/discord/callback`と`https://ettiganibot-dashboard.com/api/verify/callback`を登録し、Client ID、Client Secret、32文字以上のランダムな`SESSION_SECRET`を設定します。Cloudflare Turnstileには`ettiganibot-dashboard.com`を許可ホストとして登録します。`.env.site`にTurnstile Site Key/Secret、`VERIFY_DISCORD_REDIRECT_URI`、`VERIFY_INTERNAL_SECRET`を設定します。`VERIFY_INTERNAL_SECRET`はBot側`.env`にも同一値を設定し、`VERIFY_WEB_URL=https://ettiganibot-dashboard.com`もBot側に追加します。`.env.site`の`ADMIN_IDS`に管理者のDiscord User IDをカンマ区切りで設定します。Composeは`community-data-init`サービスでコミュニティ保存先と開発者ノートJSONを初期化し、UID/GID 1001へ所有権を設定してからWebを起動します。認証SQLiteは同じ永続`community-data`ボリュームへ保存されます。
 
+Ettigani Terminalを有効にする場合は、Developer Portalに`https://ettiganibot-dashboard.com/api/terminal/oauth/callback`も登録し、Bot用`.env`だけに`TERMINAL_DISCORD_CLIENT_ID`、`TERMINAL_DISCORD_CLIENT_SECRET`、`TERMINAL_DISCORD_REDIRECT_URI`を設定します。`TERMINAL_TRUSTED_PROXY_IPS`には、ComposeでNginxに割り当てた`TERMINAL_PROXY_IP`と同じIPを設定してください（既定値`172.30.0.2`）。必要に応じて`TERMINAL_PROXY_SUBNET`とともに、既存ネットワークと重複しない範囲へ変更します。Terminal APIはこの送信元IPから来た接続に限り、Nginxが設定する`X-Real-IP`をクライアントIPとして扱います。Casino残高は既存の`casino.json`をプロセス間ロックで更新し、Terminalのレート制限状態はBotのデータディレクトリにある`terminal-rate-limits.json`へ保存します。ブラックジャックの進行中ゲームも同じCasinoデータへ記録し、期限切れや再起動時に未決済ベットを返却します。更新したNginxは`/api/terminal/`だけをホスト上のBot API（port 3000）へ転送します。Bot APIのport 3000をインターネットへ直接公開せず、ホストのファイアウォールで外部から遮断してください。Terminal配布物にはOAuth Client SecretやBot Tokenを置きません。
+
 ```bash
 mkdir -p /bots/ettiganibot/community-data
 docker compose --env-file .env.site up -d --build

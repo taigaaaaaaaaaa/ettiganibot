@@ -32,6 +32,11 @@ export default async function HomePage({ searchParams }) {
       <RankingDataLoader preloadRankings />
       <section aria-labelledby="welcome-title" className="home-welcome">
         <p className="eyebrow">えっちがにbot · DISCORD BOT</p>
+        <div className="home-actions">
+          <Link className="action-link" href="/fucking.html">
+            簡易版webサイト
+          </Link>
+        </div>
         <h1 className="welcome-title" id="welcome-title">
           えっちがにbotをDiscordに追加しよう！
         </h1>
