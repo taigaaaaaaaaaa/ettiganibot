@@ -16,6 +16,11 @@ import {
 
 const PERIODS = new Set(["today", "weekly", "monthly", "total"]);
 
+function compareDescendingScores(left, right) {
+  if (left.score === right.score) return left.userId.localeCompare(right.userId);
+  return left.score > right.score ? -1 : 1;
+}
+
 function createRankingRows(period, guildId) {
   const scores = guildId ? getGuildScoreData(guildId, period) : getScoreData(period);
   const totals =
@@ -55,7 +60,7 @@ function createCasinoRankingRows(period) {
   return Object.entries(getCasinoScores(period))
     .map(([userId, balance]) => ({ userId, score: balance, total: 0 }))
     .filter((row) => row.score !== 0)
-    .sort((left, right) => right.score - left.score || left.userId.localeCompare(right.userId))
+    .sort(compareDescendingScores)
     .map((row, index) => ({ ...row, rank: index + 1, level: 0 }));
 }
 

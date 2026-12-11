@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parseLosslessJson } from "./lossless-json.js";
 
 const DATA_FILES = new Set([
   "counts.json",
@@ -34,7 +35,9 @@ export function readData(fileName, fallback = {}) {
       return cached.value;
     }
 
-    const value = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    const content = fs.readFileSync(filePath, "utf8");
+    const value =
+      fileName === "casino.json" ? parseLosslessJson(content) : JSON.parse(content);
     dataCache.set(filePath, {
       modifiedAt: stats.mtimeNs,
       changedAt: stats.ctimeNs,
@@ -85,21 +88,26 @@ export function getCasinoScores(period = "total") {
   const storedData = readData("casino.json", {});
   const scores = {};
 
+  const isAmount = (value) => typeof value === "bigint" || Number.isFinite(value);
+  const updateScore = (userId, score) => {
+    if (scores[userId] === undefined || score > scores[userId]) scores[userId] = score;
+  };
+
   function getScore(account) {
-    if (Number.isFinite(account?.periods?.[period])) return account.periods[period];
-    return period === "total" && Number.isFinite(account?.balance) ? account.balance : 0;
+    if (isAmount(account?.periods?.[period])) return account.periods[period];
+    return period === "total" && isAmount(account?.balance) ? account.balance : 0;
   }
 
   for (const [key, value] of Object.entries(storedData)) {
-    if (Number.isFinite(value?.balance)) {
-      scores[key] = Math.max(scores[key] ?? -Infinity, getScore(value));
+    if (isAmount(value?.balance)) {
+      updateScore(key, getScore(value));
       continue;
     }
 
     if (!value || typeof value !== "object") continue;
     for (const [userId, account] of Object.entries(value)) {
-      if (!Number.isFinite(account?.balance)) continue;
-      scores[userId] = Math.max(scores[userId] ?? -Infinity, getScore(account));
+      if (!isAmount(account?.balance)) continue;
+      updateScore(userId, getScore(account));
     }
   }
 
@@ -110,24 +118,26 @@ export function getCasinoMetrics(userId) {
   const storedData = readData("casino.json", {});
   const metrics = { today: 0, weekly: 0, monthly: 0, total: 0 };
 
+  const isAmount = (value) => typeof value === "bigint" || Number.isFinite(value);
+
   function mergeAccount(account) {
-    if (!Number.isFinite(account?.balance)) return;
+    if (!isAmount(account?.balance)) return;
     for (const period of Object.keys(metrics)) {
-      const score = Number.isFinite(account.periods?.[period])
+      const score = isAmount(account.periods?.[period])
         ? account.periods[period]
         : period === "total"
           ? account.balance
           : 0;
-      metrics[period] = Math.max(metrics[period], score);
+      if (score > metrics[period]) metrics[period] = score;
     }
   }
 
   for (const [key, value] of Object.entries(storedData)) {
-    if (key === userId && Number.isFinite(value?.balance)) {
+    if (key === userId && isAmount(value?.balance)) {
       mergeAccount(value);
       continue;
     }
-    if (value && typeof value === "object" && Number.isFinite(value[userId]?.balance)) {
+    if (value && typeof value === "object" && isAmount(value[userId]?.balance)) {
       mergeAccount(value[userId]);
     }
   }

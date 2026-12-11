@@ -37,6 +37,22 @@
     ]
   },
   {
+    "name": "duel",
+    "description": "ユーザー同士でettigani$を賭けてブラックジャック対戦を申し込みます",
+    "options": [
+      {
+        "name": "opponent",
+        "description": "対戦を申し込むユーザー",
+        "options": []
+      },
+      {
+        "name": "bet",
+        "description": "双方が賭けるettigani$額",
+        "options": []
+      }
+    ]
+  },
+  {
     "name": "gamertag",
     "description": "サーバーのメンバーのゲーマータグを確認します",
     "options": [
@@ -79,6 +95,17 @@
     "options": []
   },
   {
+    "name": "levelroles",
+    "description": "Levelロールを管理します",
+    "options": [
+      {
+        "name": "sync",
+        "description": "このサーバーのLevelロールを再同期します",
+        "options": []
+      }
+    ]
+  },
+  {
     "name": "monthly",
     "description": "今月の総えっちがに数を表示します",
     "options": []
@@ -107,6 +134,22 @@
     "name": "next_level",
     "description": "次のレベルまであと何回かを表示します",
     "options": []
+  },
+  {
+    "name": "pay",
+    "description": "ユーザーへettigani$を送金します",
+    "options": [
+      {
+        "name": "user",
+        "description": "送金先のユーザー",
+        "options": []
+      },
+      {
+        "name": "amount",
+        "description": "送金するettigani$額（1以上の整数）",
+        "options": []
+      }
+    ]
   },
   {
     "name": "ping",

@@ -25,10 +25,12 @@ const categories = [
     commands: new Set([
       "balance",
       "daily",
+      "pay",
       "shop",
       "slot",
       "highlow",
       "blackjack",
+      "duel",
       "ura_slot",
       "ura_dice",
     ]),

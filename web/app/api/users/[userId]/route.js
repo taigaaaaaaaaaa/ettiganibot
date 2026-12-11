@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUserProfile } from "@/lib/rankings";
+import { jsonSafeValue } from "@/lib/lossless-json";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(request, { params }) {
 
   const { searchParams } = new URL(request.url);
   const profile = await getUserProfile(userId, searchParams.get("guildId"));
-  return NextResponse.json(profile, {
+  return NextResponse.json(jsonSafeValue(profile), {
     headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" },
   });
 }

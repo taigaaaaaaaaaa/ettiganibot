@@ -11,10 +11,10 @@
 
 ## 2. Bot機能一覧
 
-コマンドは`ettiganibot/commands/`の`export const data`をAcornで解析して生成します。READMEの記述ではなく実装定義が情報源です。現在の登録数は26です。
+コマンドは`ettiganibot/commands/`の`export const data`をAcornで解析して生成します。READMEの記述ではなく実装定義が情報源です。現在の登録数は33です。
 
 - 集計・レベル: `/today`、`/weekly`、`/monthly`、`/total`、`/my_today`、`/my_weekly`、`/my_monthly`、`/my_total`、`/level`、`/level_rank`、`/next_level`
-- 通貨・ゲーム: `/balance`、`/daily`、`/shop`、`/slot`、`/highlow`、`/blackjack`、`/ura_slot`、`/ura_dice`
+- 通貨・ゲーム: `/balance`、`/daily`、`/pay`、`/shop`、`/slot`、`/highlow`、`/blackjack`、`/duel`、`/ura_slot`、`/ura_dice`
 - サーバー・その他: `/gamertag`、`/deletedmessage`、`/setting`、`/ping`、`/help`
 - ボイス: `/ettigani_join`、`/ettigani_leave`
 

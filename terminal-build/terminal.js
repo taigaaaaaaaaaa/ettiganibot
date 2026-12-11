@@ -257,6 +257,10 @@ function clearScreen() {
 }
 
 function formatNumber(value) {
+    if (typeof value === "bigint") return value.toLocaleString();
+    if (typeof value === "string" && /^\d+$/.test(value)) {
+        return BigInt(value).toLocaleString();
+    }
     return Number(value).toLocaleString();
 }
 
