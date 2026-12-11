@@ -20,6 +20,7 @@ import {
 import { sendCasinoRanking } from "./src/casinoRanking.js";
 import { rolloverCasinoDaily } from "./src/casinoStore.js";
 import { recoverBlackjackGames } from "./commands/blackjack.js";
+import { recoverDuelMatches, sweepDuelMatches } from "./src/duelInteraction.js";
 import { sendLogToAPI } from "./src/externalApi.js";
 
 // .env を読み込んで、起動前に環境変数を準備する
@@ -58,6 +59,17 @@ client.once("ready", async () => {
     } catch (error) {
         console.error("ブラックジャックの起動時復旧に失敗しました:", error);
     }
+    try {
+        await recoverDuelMatches(client);
+    } catch (error) {
+        console.error("DUELの起動時復旧に失敗しました:", error);
+    }
+    const duelSweepTimer = setInterval(() => {
+        sweepDuelMatches(client).catch(error => {
+            console.error("DUEL期限切れ処理に失敗しました:", error);
+        });
+    }, 15_000);
+    duelSweepTimer.unref();
 
     for (const guild of client.guilds.cache.values()) {
         await registerGuildCommands(guild);

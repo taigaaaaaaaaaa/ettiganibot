@@ -1,6 +1,6 @@
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const COOLDOWN_MS = 10_000;
-const MAX_REPLY_LENGTH = 200;
+const MAX_REPLY_LENGTH = 120;
 const guildCooldowns = new Map();
 
 export function containsCrabKeyword(content) {

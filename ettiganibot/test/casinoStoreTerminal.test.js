@@ -22,7 +22,7 @@ test("Terminal settlement updates shared balance once and persists idempotency",
     fs.mkdirSync(sourceDirectory);
     fs.mkdirSync(dataDirectory);
 
-    for (const fileName of ["dataPaths.js", "casinoGames.js", "fileLock.js", "casinoStore.js"]) {
+    for (const fileName of ["dataPaths.js", "casinoGames.js", "fileLock.js", "losslessJson.js", "casinoStore.js"]) {
         fs.copyFileSync(
             fileURLToPath(new URL(`../src/${fileName}`, import.meta.url)),
             path.join(sourceDirectory, fileName)
@@ -131,7 +131,7 @@ test("Casino balance updates serialize across independent Node processes", async
     temporaryDirectories.push(directory);
     const sourceDirectory = path.join(directory, "src");
     fs.mkdirSync(sourceDirectory);
-    for (const fileName of ["dataPaths.js", "casinoGames.js", "fileLock.js", "casinoStore.js"]) {
+    for (const fileName of ["dataPaths.js", "casinoGames.js", "fileLock.js", "losslessJson.js", "casinoStore.js"]) {
         fs.copyFileSync(
             fileURLToPath(new URL(`../src/${fileName}`, import.meta.url)),
             path.join(sourceDirectory, fileName)

@@ -1,8 +1,9 @@
 import fs from "node:fs";
-import { randomInt, createHash } from "node:crypto";
+import { randomInt, randomUUID, createHash } from "node:crypto";
 import { dataPath } from "./dataPaths.js";
 import { drawSlotSymbol, getSlotPayout } from "./casinoGames.js";
 import { withDataFileLock } from "./fileLock.js";
+import { parseLosslessJson, stringifyLosslessJson } from "./losslessJson.js";
 
 const INITIAL_BALANCE = 1000;
 const CASINO_FILE = "casino.json";
@@ -10,13 +11,16 @@ const MAXIMUM_TERMINAL_BET = 50_000_000;
 const MAX_SAVED_TERMINAL_REQUESTS = 256;
 const TERMINAL_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_SAVED_BLACKJACK_GAMES = 256;
+const MAX_SAVED_PAY_TRANSACTIONS = 1000;
+const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_INTEGER = BigInt(Number.MIN_SAFE_INTEGER);
 
 function loadCasinoData() {
     const file = dataPath(CASINO_FILE);
     let storedData = {};
     if (fs.existsSync(file)) {
         try {
-            storedData = JSON.parse(fs.readFileSync(file, "utf8"));
+            storedData = parseLosslessJson(fs.readFileSync(file, "utf8"));
         } catch (error) {
             throw new Error(`Casinoデータを読み込めません: ${error.message}`);
         }
@@ -45,7 +49,7 @@ function saveCasinoData(data) {
     const file = dataPath(CASINO_FILE);
     const temporaryFile = `${file}.${process.pid}.${randomInt(0x100000000).toString(16)}.tmp`;
     try {
-        fs.writeFileSync(temporaryFile, JSON.stringify(data, null, 2), "utf8");
+        fs.writeFileSync(temporaryFile, stringifyLosslessJson(data, 2), "utf8");
         fs.renameSync(temporaryFile, file);
     } catch (error) {
         if (fs.existsSync(temporaryFile)) {
@@ -60,7 +64,31 @@ function saveCasinoData(data) {
 }
 
 function isAccount(value) {
-    return value && typeof value === "object" && Number.isFinite(value.balance);
+    return value && typeof value === "object" &&
+        (typeof value.balance === "bigint" || Number.isFinite(value.balance));
+}
+
+function isFiniteInteger(value) {
+    return typeof value === "bigint" || Number.isSafeInteger(value);
+}
+
+function isFiniteValue(value) {
+    return typeof value === "bigint" || Number.isFinite(value);
+}
+
+function toBigIntExact(value) {
+    if (typeof value === "bigint") return value;
+    if (Number.isSafeInteger(value)) return BigInt(value);
+    throw new Error("INVALID_BALANCE_CHANGE");
+}
+
+function normalizeInteger(value) {
+    if (value <= MAX_SAFE_INTEGER && value >= MIN_SAFE_INTEGER) return Number(value);
+    return value;
+}
+
+function addExactIntegers(left, right) {
+    return normalizeInteger(toBigIntExact(left) + toBigIntExact(right));
 }
 
 function withPeriods(account) {
@@ -68,10 +96,10 @@ function withPeriods(account) {
     return {
         ...account,
         periods: {
-            today: Number.isFinite(periods.today) ? periods.today : 0,
-            weekly: Number.isFinite(periods.weekly) ? periods.weekly : 0,
-            monthly: Number.isFinite(periods.monthly) ? periods.monthly : 0,
-            total: Number.isFinite(periods.total) ? periods.total : account.balance,
+            today: isFiniteValue(periods.today) ? periods.today : 0,
+            weekly: isFiniteValue(periods.weekly) ? periods.weekly : 0,
+            monthly: isFiniteValue(periods.monthly) ? periods.monthly : 0,
+            total: isFiniteValue(periods.total) ? periods.total : account.balance,
         },
     };
 }
@@ -81,18 +109,20 @@ function createAccount() {
 }
 
 function changeBalance(account, amount) {
-    account.balance += amount;
+    account.balance = addExactIntegers(account.balance, amount);
     for (const period of ["today", "weekly", "monthly", "total"]) {
-        account.periods[period] += amount;
+        account.periods[period] = addExactIntegers(account.periods[period], amount);
     }
 }
 
 function validateBalanceChange(account, amount) {
-    const balance = account.balance + amount;
-    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(balance) || balance < 0) {
+    const delta = toBigIntExact(amount);
+    const balance = toBigIntExact(account.balance) + delta;
+    const total = toBigIntExact(account.periods.total) + delta;
+    if (balance < 0n || total < 0n) {
         throw new Error("INVALID_BALANCE_CHANGE");
     }
-    return balance;
+    return normalizeInteger(balance);
 }
 
 function terminalRequestHash({ game, bet, choice }) {
@@ -105,9 +135,202 @@ async function withCasinoData(action, { save = true } = {}) {
     return withDataFileLock("casino", async () => {
         const data = loadCasinoData();
         const result = await action(data);
-        if (save) saveCasinoData(data);
+        if (typeof save === "function" ? save(result) : save) saveCasinoData(data);
         return result;
     });
+}
+
+export async function withCasinoTransaction(action, options) {
+    return withCasinoData(action, options);
+}
+
+export function getOrCreateCasinoAccount(data, userId) {
+    if (!data[userId]) data[userId] = createAccount();
+    return data[userId];
+}
+
+export function changeCasinoAccountBalance(account, amount) {
+    validateBalanceChange(account, amount);
+    changeBalance(account, amount);
+}
+
+function findPayTransaction(account, transactionId) {
+    return (Array.isArray(account?.payTransactions) ? account.payTransactions : [])
+        .find(transaction => transaction?.transactionId === transactionId);
+}
+
+function savePayTransaction(account, transaction) {
+    const transactions = Array.isArray(account.payTransactions) ? account.payTransactions : [];
+    account.payTransactions = [...transactions, transaction].slice(-MAX_SAVED_PAY_TRANSACTIONS);
+}
+
+function transferBalanceAfter(account, amount) {
+    const balance = toBigIntExact(account.balance) + toBigIntExact(amount);
+    const total = toBigIntExact(account.periods.total) + toBigIntExact(amount);
+    if (balance < 0n || total < 0n) {
+        return null;
+    }
+    return { balance: normalizeInteger(balance), total: normalizeInteger(total) };
+}
+
+export async function createPayConfirmation({
+    senderId,
+    recipientId,
+    amount,
+    commandInteractionId,
+    guildId,
+    channelId,
+    now = Date.now(),
+    expiresAt = now + 60_000
+}) {
+    if (!/^\d{17,20}$/.test(String(senderId)) ||
+        !/^\d{17,20}$/.test(String(recipientId)) ||
+        senderId === recipientId ||
+        !isFiniteInteger(amount) || toBigIntExact(amount) < 1n ||
+        !Number.isSafeInteger(now) || !Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+        throw new Error("INVALID_PAY_REQUEST");
+    }
+
+    return withCasinoData(data => {
+        const account = data[senderId] || createAccount();
+        const transactions = Array.isArray(account.payTransactions) ? account.payTransactions : [];
+        const pending = transactions.find(transaction => transaction?.status === "pending");
+        if (pending && pending.expiresAt > now) {
+            return { persist: false, result: { status: "pending", transaction: pending } };
+        }
+        const exactAmount = toBigIntExact(amount);
+        if (toBigIntExact(account.balance) < exactAmount) {
+            return {
+                persist: false,
+                result: { status: "insufficient-balance", balance: account.balance }
+            };
+        }
+
+        if (pending) {
+            pending.status = "expired";
+            pending.expiredAt = now;
+        }
+        const transaction = {
+            transactionId: randomUUID(),
+            senderId,
+            recipientId,
+            amount: exactAmount,
+            createdAt: now,
+            expiresAt,
+            commandInteractionId,
+            guildId,
+            channelId,
+            confirmationInteractionId: null,
+            status: "pending"
+        };
+        savePayTransaction(account, transaction);
+        data[senderId] = account;
+        return {
+            persist: true,
+            result: {
+                status: "pending",
+                transaction,
+                balance: account.balance
+            }
+        };
+    }, { save: outcome => outcome.persist }).then(outcome => outcome.result);
+}
+
+export async function completePayConfirmation(transactionId, senderId, interactionId, now = Date.now()) {
+    return withCasinoData(data => {
+        const account = data[senderId];
+        const transaction = findPayTransaction(account, transactionId);
+        if (!transaction) return { persist: false, result: { status: "unauthorized" } };
+        if (transaction.status !== "pending") {
+            return { persist: false, result: { status: "already-processed", transaction } };
+        }
+        if (transaction.expiresAt <= now) {
+            transaction.status = "expired";
+            transaction.expiredAt = now;
+            transaction.confirmationInteractionId = interactionId;
+            return { persist: true, result: { status: "expired", transaction } };
+        }
+
+        transaction.status = "processing";
+        transaction.confirmationInteractionId = interactionId;
+        const sender = data[senderId];
+        const amount = toBigIntExact(transaction.amount);
+        if (!sender || toBigIntExact(sender.balance) < amount) {
+            transaction.status = "failed";
+            transaction.failedAt = now;
+            transaction.failureReason = "insufficient-balance";
+            return {
+                persist: true,
+                result: {
+                    status: "insufficient-balance",
+                    transaction,
+                    balance: sender?.balance ?? 0
+                }
+            };
+        }
+        if (senderId === transaction.recipientId) {
+            throw new Error("INVALID_PAY_TRANSACTION");
+        }
+
+        const recipient = data[transaction.recipientId] || createAccount();
+        const senderAfter = transferBalanceAfter(sender, -amount);
+        const recipientAfter = transferBalanceAfter(recipient, amount);
+        if (!senderAfter || !recipientAfter) {
+            transaction.status = "failed";
+            transaction.failedAt = now;
+            transaction.failureReason = "balance-limit";
+            return {
+                persist: true,
+                result: {
+                    status: "failed",
+                    transaction,
+                    balance: sender.balance,
+                    failureReason: transaction.failureReason
+                }
+            };
+        }
+
+        sender.balance = senderAfter.balance;
+        sender.periods.total = senderAfter.total;
+        recipient.balance = recipientAfter.balance;
+        recipient.periods.total = recipientAfter.total;
+        transaction.status = "completed";
+        transaction.completedAt = now;
+        transaction.senderBalance = sender.balance;
+        transaction.recipientBalance = recipient.balance;
+        data[senderId] = sender;
+        data[transaction.recipientId] = recipient;
+        return {
+            persist: true,
+            result: {
+                status: "completed",
+                transaction,
+                senderBalance: sender.balance,
+                recipientBalance: recipient.balance
+            }
+        };
+    }, { save: outcome => outcome.persist }).then(outcome => outcome.result);
+}
+
+export async function cancelPayConfirmation(transactionId, senderId, interactionId, now = Date.now()) {
+    return withCasinoData(data => {
+        const transaction = findPayTransaction(data[senderId], transactionId);
+        if (!transaction) return { persist: false, result: { status: "unauthorized" } };
+        if (transaction.status !== "pending") {
+            return { persist: false, result: { status: "already-processed", transaction } };
+        }
+
+        transaction.cancelInteractionId = interactionId;
+        if (transaction.expiresAt <= now) {
+            transaction.status = "expired";
+            transaction.expiredAt = now;
+            return { persist: true, result: { status: "expired", transaction } };
+        }
+
+        transaction.status = "cancelled";
+        transaction.cancelledAt = now;
+        return { persist: true, result: { status: "cancelled", transaction } };
+    }, { save: outcome => outcome.persist }).then(outcome => outcome.result);
 }
 
 function mergeAccount(data, userId, account) {
@@ -292,7 +515,7 @@ export async function refundExpiredBlackjackGames(now = Date.now()) {
             account.blackjackGames = active;
         }
         return refunded;
-    });
+    }, { save: refunded => refunded.length > 0 });
 }
 
 export async function getPendingBlackjackGames() {
@@ -360,7 +583,7 @@ export async function playTerminalCasinoGame(userId, { game, bet, choice, reques
             data[userId] = account;
             return { ...previousRequest.result, balance: account.balance, replayed: true };
         }
-        if (!Number.isSafeInteger(account.balance) || account.balance < bet) {
+        if (toBigIntExact(account.balance) < BigInt(bet)) {
             throw new Error("INSUFFICIENT_BALANCE");
         }
 
@@ -416,8 +639,8 @@ export async function claimDaily(_guildId, userId, today) {
 export async function rolloverCasinoDaily() {
     return withCasinoData(data => {
         for (const account of Object.values(data)) {
-            account.periods.weekly += account.periods.today;
-            account.periods.monthly += account.periods.today;
+            account.periods.weekly = addExactIntegers(account.periods.weekly, account.periods.today);
+            account.periods.monthly = addExactIntegers(account.periods.monthly, account.periods.today);
             account.periods.today = 0;
         }
     });

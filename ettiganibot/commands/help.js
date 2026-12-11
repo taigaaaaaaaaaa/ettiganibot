@@ -42,11 +42,13 @@ const categories = {
         description: [
             "`/balance` ettigani$の残高を表示します。",
             "`/daily` 1日1回、1000 ettigani$を受け取れます。",
+            "`/pay user amount` 確認後にユーザーへettigani$を送金します。",
             "`/shop list` ettigani$で交換できる色ロールと価格を表示します。",
             "`/shop buy` 商品を選び、ettigani$で色ロールを購入して付与します（複数種類を所持できます）。",
             "`/slot` ettigani$を賭けてスロットを回します。",
             "`/highlow` 次の数字がHIGHかLOWかを予想します。",
             "`/blackjack` ettigani$を賭けてブラックジャックをします。",
+            "`/duel opponent bet` 相手の承諾後、ettigani$を賭けてブラックジャックで対戦します。",
             "`/ura_slot` 1億ettigani$以上を賭ける高リスクの裏スロットです。",
             "`/ura_dice` 1億ettigani$以上を賭け、ディーラーに2点差以上で勝つと20倍、負けると5倍を失うダイスゲームです。",
             "通常のスロット・ハイロー・ブラックジャックは最大5,000万ettigani$です。裏ゲームに固定の最大額はありませんが、残高が必要です（裏スロットは最大損失100倍、裏ダイスは5倍）。",

@@ -5,6 +5,7 @@ import express from "express";
 import { dataPath } from "./dataPaths.js";
 import { getBalance, getTerminalGameResult, playTerminalCasinoGame } from "./casinoStore.js";
 import { consumePersistentRateLimit } from "./rateLimitStore.js";
+import { jsonSafeValue } from "./losslessJson.js";
 
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const AUTH_FLOW_TTL_MS = 5 * 60 * 1000;
@@ -304,11 +305,11 @@ export function createTerminalRouter({
 
     router.get("/account", async (req, res) => {
         try {
-            return res.json({
+            return res.json(jsonSafeValue({
                 user: req.terminalUser,
                 totalCount: getUserTotal(req.terminalUser.id),
                 balance: await getUserBalance(req.terminalUser.id)
-            });
+            }));
         } catch (error) {
             console.error("Terminal account lookup failed:", error.message);
             return res.status(503).json({ error: "ACCOUNT_DATA_UNAVAILABLE" });
@@ -332,7 +333,7 @@ export function createTerminalRouter({
 
         try {
             const previous = await findPreviousGame(req.terminalUser.id, { game, bet, choice, requestId });
-            if (previous) return res.json(previous);
+            if (previous) return res.json(jsonSafeValue(previous));
         } catch (error) {
             if (error.message === "IDEMPOTENCY_CONFLICT") {
                 return res.status(409).json({ error: "REQUEST_ID_REUSED" });
@@ -358,7 +359,7 @@ export function createTerminalRouter({
 
         try {
             const result = await playGame(req.terminalUser.id, { game, bet, choice, requestId });
-            return res.json(result);
+            return res.json(jsonSafeValue(result));
         } catch (error) {
             if (error.message === "INSUFFICIENT_BALANCE") {
                 return res.status(409).json({ error: "INSUFFICIENT_BALANCE" });

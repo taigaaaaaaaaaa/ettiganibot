@@ -20,6 +20,8 @@ import {
   verificationApi,
 } from "../commands/verification/common.js";
 import { handleCrabAiMessage } from "./crabAiReply.js";
+import { handleDuelInteraction } from "./duelInteraction.js";
+import { handlePayInteraction } from "./payInteraction.js";
 
 const SPECIAL_GUILD_ID = "1515227043367882932";
 const ignoreUsers = ["1347757854005792818", "1444297892993962045"];
@@ -440,6 +442,19 @@ export function registerBotEvents(client, { sendLogToAPI, commands }) {
   });
 
   client.on("interactionCreate", async (interaction) => {
+    if (interaction.isButton() && interaction.customId?.startsWith("pay:")) {
+      await handlePayInteraction(interaction);
+      return;
+    }
+
+    if (
+      (interaction.isButton() || interaction.isModalSubmit()) &&
+      interaction.customId?.startsWith("duel:")
+    ) {
+      await handleDuelInteraction(interaction);
+      return;
+    }
+
     if (interaction.isButton() && interaction.customId === "verify:start") {
       try {
         if (
